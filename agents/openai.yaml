@@ -1,6 +1,6 @@
 interface:
   display_name: "Transcriptome downstream analysis"
   short_description: "Fixed-BCV edgeR, eggNOG ORA, and R GSEA"
-  default_prompt: "Use $transcriptome-downstream-analysis to analyze this unreplicated RNA-seq count matrix."
+  default_prompt: "Use $transcriptome-downstream-analysis to run the human-reviewed transcriptome downstream workflow."
 policy:
   allow_implicit_invocation: true

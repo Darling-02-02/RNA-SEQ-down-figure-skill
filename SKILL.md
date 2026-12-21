@@ -11,6 +11,10 @@ Use this skill for transcriptome downstream analysis of bulk RNA-seq count matri
 
 The primary differential analysis is edgeR with a declared fixed BCV. Results are exploratory because one library per group cannot estimate biological dispersion.
 
+## Script order
+
+Run the numbered stages in order. `01` reviews the count matrix, `02` reviews sample groups, `03` runs edgeR, `04` is the optional DESeq2 branch, `05` exports tables, `06` reviews annotation, `07` runs eggNOG ORA, `08` compares branches, `09` runs the R GSEA wrapper, `10-15` validate and finalize outputs, and `16` is the unified plotting entry point.
+
 ## Review protocol
 
 Create a `human_review.yaml` file in the project output root. Each stage has a status of `pending`, `approved`, or `rejected`. Do not continue when the current stage is `pending` or `rejected`. Record the reviewer, timestamp, selected option, and a short comment.
@@ -62,7 +66,7 @@ The default primary choice is edgeR:
 - candidate rule `padj < 0.10` and `abs(log2FC) >= 1`
 - finite signed ranking statistic from the exact-test p value
 
-The human must approve BCV, filter, normalization, prior count, thresholds, and comparison direction before running `scripts/01_edgeR_unreplicated.R`.
+The human must approve BCV, filter, normalization, prior count, thresholds, and comparison direction before running `scripts/03_edgeR_unreplicated.R`.
 
 Keep `all_genes.csv/.xlsx` and `sig.csv/.xlsx` for every comparison. Never replace an empty significant set with top-ranked genes.
 
@@ -76,7 +80,7 @@ Human choices:
 - edgeR plus DESeq2 sensitivity analysis
 - a different named R package, with its exact package name supplied
 
-With one library per group, ordinary `DESeq()` dispersion estimation is not a valid independent primary result. `scripts/02_optional_deseq2.R` writes an explicit not-run note when replication is absent. If the user meant DGCA, classify it as differential correlation analysis and do not use it as a DEG method.
+With one library per group, ordinary `DESeq()` dispersion estimation is not a valid independent primary result. `scripts/04_optional_deseq2.R` writes an explicit not-run note when replication is absent. If the user meant DGCA, classify it as differential correlation analysis and do not use it as a DEG method.
 
 ## Gate 4: DEG result review
 
