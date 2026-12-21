@@ -9,3 +9,7 @@ The main instructions are in `SKILL.md`.
 ## Script order
 
 `01` input review, `02` sample grouping review, `03` edgeR, `04` optional DESeq2, `05` table export, `06` annotation review, `07` eggNOG ORA, `08` legacy comparison, `09` R GSEA wrapper, `10-15` validation and delivery checks, and `16` unified plotting.
+
+## Direct calls
+
+Each numbered script can be called independently after its human review gate. The exact command examples are in `SKILL.md`.

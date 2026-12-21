@@ -15,6 +15,28 @@ The primary differential analysis is edgeR with a declared fixed BCV. Results ar
 
 Run the numbered stages in order. `01` reviews the count matrix, `02` reviews sample groups, `03` runs edgeR, `04` is the optional DESeq2 branch, `05` exports tables, `06` reviews annotation, `07` runs eggNOG ORA, `08` compares branches, `09` runs the R GSEA wrapper, `10-15` validate and finalize outputs, and `16` is the unified plotting entry point.
 
+## Direct script calls
+
+After the corresponding human review gate is approved, the scripts can be called directly:
+
+```powershell
+python scripts/01_input_review.py counts_matrix_for_edgeR.tsv review
+python scripts/02_sample_group_review.py sample_groups.tsv review
+Rscript scripts/03_edgeR_unreplicated.R counts_matrix_for_edgeR.tsv sample_groups.tsv 02_DEG 0.4
+Rscript scripts/04_optional_deseq2.R counts_matrix_for_edgeR.tsv sample_groups.tsv deseq2_sensitivity
+python scripts/05_export_tables.py 02_DEG
+python scripts/06_annotation_review.py eggnog/query.emapper.annotations review/annotation_review.csv
+python scripts/07_ora_eggnog.py
+python scripts/10_validate_deg.py 02_DEG
+python scripts/11_validate_ora.py 03go_kegg
+python scripts/12_validate_gsea.py 07gsea
+python scripts/13_validate_figures.py 07gsea
+Rscript scripts/09_gsea_clusterProfiler.R <ascii_stage_root> <annotation_file>
+Rscript scripts/16_plot_figures.R <ascii_stage_root> <annotation_file>
+```
+
+The R GSEA scripts expect an ASCII staging root containing `diff/`, the description files, and `eggnog/query.emapper.annotations`, as documented in the project README. The skill agent chooses the exact paths after the input and annotation review gates.
+
 ## Review protocol
 
 Create a `human_review.yaml` file in the project output root. Each stage has a status of `pending`, `approved`, or `rejected`. Do not continue when the current stage is `pending` or `rejected`. Record the reviewer, timestamp, selected option, and a short comment.

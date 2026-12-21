@@ -3,7 +3,7 @@
 # This branch is intentionally conservative for one-library-per-group designs.
 
 args <- commandArgs(trailingOnly = TRUE)
-if (length(args) < 2) stop("usage: Rscript 02_optional_deseq2.R counts.tsv sample_groups.tsv output_dir")
+if (length(args) < 3) stop("usage: Rscript 04_optional_deseq2.R counts.tsv sample_groups.tsv output_dir")
 map <- read.delim(args[[2]], stringsAsFactors = FALSE, check.names = FALSE)
 if (!all(c("sample", "group") %in% names(map))) stop("mapping file needs sample and group columns")
 if (any(table(map$group) < 2)) {

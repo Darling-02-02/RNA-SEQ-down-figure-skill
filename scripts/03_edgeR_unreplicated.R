@@ -1,10 +1,10 @@
 #!/usr/bin/env Rscript
-# 01_edgeR_unreplicated.R
+# 03_edgeR_unreplicated.R
 # Usage: Rscript 01_edgeR_unreplicated.R counts.tsv sample_groups.tsv output_dir [BCV]
 
 suppressPackageStartupMessages(library(edgeR))
 args <- commandArgs(trailingOnly = TRUE)
-if (length(args) < 3) stop("usage: Rscript 01_edgeR_unreplicated.R counts.tsv sample_groups.tsv output_dir [BCV]")
+if (length(args) < 3) stop("usage: Rscript 03_edgeR_unreplicated.R counts.tsv sample_groups.tsv output_dir [BCV]")
 count_file <- args[[1]]
 map_file <- args[[2]]
 out_root <- args[[3]]
