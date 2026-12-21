@@ -13,15 +13,18 @@ The primary differential analysis is edgeR with a declared fixed BCV. Results ar
 
 ## Script order
 
-Run the numbered stages in order. `01` reviews the count matrix, `02` reviews sample groups, `03` runs edgeR, `04` is the optional DESeq2 branch, `05` exports tables, `06` reviews annotation, `07` runs eggNOG ORA, `08` compares branches, `09` runs the R GSEA wrapper, `10-15` validate and finalize outputs, and `16` is the unified plotting entry point.
+Run `scripts/00_require_review.py human_review.yaml <stage>` before every numbered stage. A stage script must not be called when the gate is pending or rejected. Run the numbered stages in order. `01` reviews the count matrix, `02` reviews sample groups, `03` runs edgeR, `04` is the optional DESeq2 branch, `05` exports tables, `06` reviews annotation, `07` runs eggNOG ORA, `08` compares branches, `09` runs the R GSEA wrapper, `10-15` validate and finalize outputs, and `16` is the unified plotting entry point.
 
 ## Direct script calls
 
 After the corresponding human review gate is approved, the scripts can be called directly:
 
 ```powershell
+python scripts/00_require_review.py human_review.yaml input
 python scripts/01_input_review.py counts_matrix_for_edgeR.tsv review
+python scripts/00_require_review.py human_review.yaml grouping
 python scripts/02_sample_group_review.py sample_groups.tsv review
+python scripts/00_require_review.py human_review.yaml differential_method
 Rscript scripts/03_edgeR_unreplicated.R counts_matrix_for_edgeR.tsv sample_groups.tsv 02_DEG 0.4
 Rscript scripts/04_optional_deseq2.R counts_matrix_for_edgeR.tsv sample_groups.tsv deseq2_sensitivity
 python scripts/05_export_tables.py 02_DEG

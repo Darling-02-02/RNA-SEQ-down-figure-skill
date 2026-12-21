@@ -13,3 +13,5 @@ The main instructions are in `SKILL.md`.
 ## Direct calls
 
 Each numbered script can be called independently after its human review gate. The exact command examples are in `SKILL.md`.
+
+Every stage must be preceded by `00_require_review.py`; no script is run before its human approval gate is marked `approved`.
