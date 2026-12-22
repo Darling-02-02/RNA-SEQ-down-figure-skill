@@ -4,6 +4,12 @@
 # This script never substitutes a DESeq2 result; it records why the branch
 # did not run so the delivery cannot be mistaken for a completed DESeq2 test.
 
+if (Sys.getenv('RNA_REVIEW_STEP') != '04' || !nzchar(Sys.getenv('RNA_REVIEW_RUN')) ||
+    !file.exists('.review-run') ||
+    !identical(readLines('.review-run', warn = FALSE), Sys.getenv('RNA_REVIEW_RUN'))) {
+  stop('Run the DESeq2 not-run record through workflow.py from a review project.', call. = FALSE)
+}
+
 args <- commandArgs(trailingOnly = TRUE)
 if (length(args) < 3) stop("usage: Rscript 04_optional_deseq2.R counts.tsv sample_groups.tsv output_dir")
 map <- read.delim(args[[2]], stringsAsFactors = FALSE, check.names = FALSE)

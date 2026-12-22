@@ -1,267 +1,90 @@
-from __future__ import annotations
+from review_gate import require_step
+require_step('16go')
 
 from pathlib import Path
-import textwrap
 import re
+import textwrap
 
+import matplotlib
+matplotlib.use("Agg")
 import matplotlib.pyplot as plt
-import numpy as np
+from matplotlib.ticker import MaxNLocator
 import pandas as pd
 
-from plot_style import PLOT_DPI, apply_plot_style
+from plot_style import apply_plot_style, note_empty_ora, save_ora, term_rows
 
 
-# Run from the analysis project root; the skill scripts may live elsewhere.
-PROJECT_ROOT = Path.cwd().resolve()
-ENRICH_ROOT = next(
-    (path for path in PROJECT_ROOT.iterdir()
-     if path.is_dir() and path.name.startswith("03go_kegg")),
-    PROJECT_ROOT / "03go_kegg",
-)
+ENRICH_ROOT = Path.cwd() / "03go_kegg"
 TOP_N_PER_ONTOLOGY = 6
-FIG_WIDTH = 8.2
-LEFT_MARGIN = 0.42
-RIGHT_MARGIN = 0.90
-
-ONTOLOGY_CONFIG = {
-    "BP": {
-        "title": "Biological Process",
-        "prefix": "Biological Process:",
-        "color": "#19A7C6",
-    },
-    "CC": {
-        "title": "Cellular Component",
-        "prefix": "Cellular Component:",
-        "color": "#FF1493",
-    },
-    "MF": {
-        "title": "Molecular Function",
-        "prefix": "Molecular Function:",
-        "color": "#FF8C00",
-    },
-}
-
-GO_CLASS_TO_ONTOLOGY = {
-    "BP": "BP",
-    "CC": "CC",
-    "MF": "MF",
-}
-
-GO_CLASS_TO_PREFIX = {
-    "BP": "Biological Process:",
-    "CC": "Cellular Component:",
-    "MF": "Molecular Function:",
+ONTOLOGIES = {
+    "Biological Process": "#247BA0",
+    "Cellular Component": "#8871B3",
+    "Molecular Function": "#D98231",
 }
 
 
-def clean_term_label(term_name: str, ontology: str, width: int = 34) -> str:
-    text = str(term_name).strip()
-    prefix = ONTOLOGY_CONFIG[ontology]["prefix"]
-    if text.startswith(prefix):
-        text = text[len(prefix):].strip()
-    text = re.sub(r"\(?GO:\d{7}\)?", "", text)
-    text = re.sub(r"\s+", " ", text).strip(" ;|,()")
-    return textwrap.fill(text, width=width)
+def clean_term_label(name: str, term_id: str) -> str:
+    text = name.partition(":")[2].strip()
+    text = re.sub(r"\(?GO:\d{7}\)?", "", text).strip(" ;|,")
+    return textwrap.fill(text or str(term_id), width=40)
 
 
-def assign_ontology(term_name: str) -> str | None:
-    text = str(term_name)
-    for ontology, cfg in ONTOLOGY_CONFIG.items():
-        if text.startswith(cfg["prefix"]):
-            return ontology
-    return None
-
-
-def prepare_go_data(go_file: Path) -> dict[str, pd.DataFrame]:
+def prepare_go_data(go_file: Path) -> pd.DataFrame:
     df = pd.read_excel(go_file)
     if df.empty:
-        return {key: pd.DataFrame() for key in ONTOLOGY_CONFIG}
-
-    out = df.copy()
-    out["ontology"] = out["term_name"].map(assign_ontology)
-    out = out[out["ontology"].notna()].copy()
-    if out.empty:
-        return {key: pd.DataFrame() for key in ONTOLOGY_CONFIG}
-
-    out["selected_gene_count"] = out["selected_gene_count"].astype(int)
-    out["pvalue"] = out["pvalue"].astype(float)
-
-    grouped: dict[str, pd.DataFrame] = {}
-    for ontology in ONTOLOGY_CONFIG:
-        sub = out[out["ontology"].eq(ontology)].copy()
-        if sub.empty:
-            grouped[ontology] = sub
-            continue
-        sub = sub.sort_values(
-            ["selected_gene_count", "pvalue", "term_id"],
-            ascending=[False, True, True],
-        ).head(TOP_N_PER_ONTOLOGY)
-        sub["label"] = sub["term_name"].map(lambda x: clean_term_label(x, ontology))
-        grouped[ontology] = sub.reset_index(drop=True)
-    return grouped
-
-
-def prepare_go_data_from_desc(go_desc_file: Path) -> dict[str, pd.DataFrame]:
-    df = pd.read_excel(go_desc_file)
-    if df.empty:
-        return {key: pd.DataFrame() for key in ONTOLOGY_CONFIG}
-
-    out = df.copy()
-    out["gene_id"] = out["gene_id"].astype(str).str.strip()
-    out["go_id"] = out["go_id"].astype(str).str.strip()
-    out["go_class"] = out["go_class"].astype(str).str.strip()
-    out["go_description"] = (
-        out["go_description"]
-        .astype(str)
-        .str.replace(r"\(?GO:\d{7}\)?", "", regex=True)
-        .str.replace(r"\s+", " ", regex=True)
-        .str.strip(" ;|,()")
-    )
-    out["pvalue"] = pd.to_numeric(out["pvalue"], errors="coerce")
-    out = out[out["go_class"].isin(GO_CLASS_TO_ONTOLOGY)].copy()
-    if out.empty:
-        return {key: pd.DataFrame() for key in ONTOLOGY_CONFIG}
-
-    grouped_df = (
-        out.groupby(["go_class", "go_id", "go_description"], as_index=False)
-        .agg(
-            selected_gene_count=("gene_id", "nunique"),
-            pvalue=("pvalue", "min"),
+        return df
+    df["ontology"] = df["term_name"].str.split(":", n=1).str[0].str.strip()
+    df["selected_gene_count"] = pd.to_numeric(df["selected_gene_count"])
+    df = df[df["selected_gene_count"] > 0]
+    # Descriptive counts only: even ties are resolved without a test statistic.
+    blocks = []
+    for ontology in ONTOLOGIES:
+        sub = df.loc[df["ontology"] == ontology].sort_values(
+            ["selected_gene_count", "term_id"], ascending=[False, True]
         )
-    )
-    grouped_df["ontology"] = grouped_df["go_class"].map(GO_CLASS_TO_ONTOLOGY)
-    grouped_df["term_id"] = grouped_df["go_id"]
-    grouped_df["term_name"] = grouped_df.apply(
-        lambda row: f"{GO_CLASS_TO_PREFIX[row['go_class']]} {row['go_description']}",
-        axis=1,
-    )
-
-    grouped: dict[str, pd.DataFrame] = {}
-    for ontology in ONTOLOGY_CONFIG:
-        sub = grouped_df[grouped_df["ontology"].eq(ontology)].copy()
-        if sub.empty:
-            grouped[ontology] = sub
-            continue
-        sub = sub.sort_values(
-            ["selected_gene_count", "pvalue", "term_id"],
-            ascending=[False, True, True],
-        ).head(TOP_N_PER_ONTOLOGY)
-        sub["label"] = sub["term_name"].map(lambda x: clean_term_label(x, ontology))
-        grouped[ontology] = sub.reset_index(drop=True)
-    return grouped
-
-
-def build_plot_rows(go_groups: dict[str, pd.DataFrame]) -> tuple[pd.DataFrame, list[tuple[str, int, int]]]:
-    rows = []
-    meta = []
-    cursor = 0
-    gap = 1.1
-    for ontology in ["BP", "CC", "MF"]:
-        sub = go_groups.get(ontology, pd.DataFrame())
-        if sub.empty:
-            continue
-        start = cursor
-        for _, row in sub.iterrows():
-            rows.append(
-                {
-                    "ontology": ontology,
-                    "label": row["label"],
-                    "count": int(row["selected_gene_count"]),
-                    "y": cursor,
-                }
-            )
-            cursor += 1
-        end = cursor - 1
-        meta.append((ontology, start, end))
-        cursor += gap
-
-    return pd.DataFrame(rows), meta
+        blocks.append(sub.head(TOP_N_PER_ONTOLOGY))
+    out = pd.concat(blocks, ignore_index=True)
+    out["label"] = [clean_term_label(row.term_name, row.term_id) for row in out.itertuples()]
+    return out
 
 
 def plot_go_reference(comp_dir: Path) -> None:
-    go_file = comp_dir / "go.xlsx"
-    go_desc_file = comp_dir / "go_desc.xlsx"
-    if go_file.exists():
-        go_groups = prepare_go_data(go_file)
-    elif go_desc_file.exists():
-        go_groups = prepare_go_data_from_desc(go_desc_file)
-    else:
-        return
-
-    plot_df, block_meta = build_plot_rows(go_groups)
-    if plot_df.empty:
+    df = prepare_go_data(comp_dir / "go.xlsx")
+    if df.empty:
+        note_empty_ora(comp_dir, "go", "no BP, CC or MF terms with a positive selected gene count")
         return
 
     apply_plot_style()
-    plt.rcParams["font.family"] = "Arial"
+    y, height = term_rows(df["label"], df["ontology"].tolist())
+    fig, ax = plt.subplots(figsize=(8.5, max(3.0, height + 1.6)))
+    # Reserve physical room for each wrapped term; tight export includes both
+    # the term labels on the left and the ontology labels outside the right edge.
+    fig.subplots_adjust(left=0.36, right=0.81, top=1 - 0.85 / fig.get_figheight(),
+                        bottom=0.75 / fig.get_figheight())
+    counts = df["selected_gene_count"]
+    bars = ax.barh(y, counts, height=0.25, color=df["ontology"].map(ONTOLOGIES))
+    ax.bar_label(bars, padding=4, fontsize=10)
+    ax.set_xlim(0, counts.max() * 1.25)
+    ax.xaxis.set_major_locator(MaxNLocator(nbins=5, integer=True))
+    ax.grid(axis="x", alpha=0.25)
+    ax.set_ylim(height, 0)
+    ax.set_yticks(y, labels=df["label"])
+    ax.tick_params(axis="y", length=0, pad=8)
+    ax.set_xlabel("Selected gene count")
+    ax.set_title(f"GO terms by gene count\nTop {TOP_N_PER_ONTOLOGY} per ontology (descriptive, not ranked by significance)",
+                 fontsize=12, linespacing=1.5)
 
-    fig_height = max(6.6, 0.48 * len(plot_df) + 1.8)
-    fig, ax = plt.subplots(figsize=(FIG_WIDTH, fig_height))
-
-    for ontology in ["BP", "CC", "MF"]:
-        sub = plot_df[plot_df["ontology"].eq(ontology)]
-        if sub.empty:
-            continue
-        ax.barh(
-            sub["y"],
-            sub["count"],
-            height=0.68,
-            color=ONTOLOGY_CONFIG[ontology]["color"],
-            edgecolor="#2F2F2F",
-            linewidth=1.1,
-        )
-
-    x_max = max(plot_df["count"].max() * 1.22, 10)
-    ax.set_xlim(0, x_max)
-    ax.set_yticks(plot_df["y"])
-    ax.set_yticklabels(plot_df["label"], fontsize=10)
-    ax.invert_yaxis()
-    ax.set_xlabel("Number of Genes", fontsize=14, fontweight="bold")
-    ax.set_ylabel("GO term", fontsize=14, fontweight="bold")
-    ax.tick_params(axis="x", labelsize=11, width=1.0)
-    ax.tick_params(axis="y", length=0, pad=10)
-    ax.grid(False)
-
-    ax.spines["top"].set_visible(False)
-    ax.spines["right"].set_visible(False)
-    ax.spines["left"].set_linewidth(1.0)
-    ax.spines["bottom"].set_linewidth(1.0)
-
-    for ontology, start, end in block_meta:
-        center_y = (start + end) / 2
-        ymin, ymax = ax.get_ylim()
-        y_frac = (center_y - ymin) / (ymax - ymin)
-        ax.plot(
-            [0.92, 0.92],
-            [max(0.02, y_frac - 0.09), min(0.98, y_frac + 0.09)],
-            transform=ax.transAxes,
-            color=ONTOLOGY_CONFIG[ontology]["color"],
-            linewidth=4,
-            solid_capstyle="butt",
-            clip_on=False,
-        )
-        ax.text(
-            0.94,
-            y_frac,
-            ONTOLOGY_CONFIG[ontology]["title"],
-            transform=ax.transAxes,
-            va="center",
-            ha="left",
-            fontsize=12,
-            fontweight="bold",
-        )
-
-    fig.subplots_adjust(left=LEFT_MARGIN, right=RIGHT_MARGIN, bottom=0.10, top=0.98)
-    prefix = comp_dir.name
-    fig.savefig(comp_dir / f"{prefix}_ref_go.png", dpi=PLOT_DPI, bbox_inches="tight")
-    fig.savefig(comp_dir / f"{prefix}_ref_go.pdf", bbox_inches="tight")
-    plt.close(fig)
+    for name, block in df.groupby("ontology", sort=False):
+        top, bottom = y[block.index[0]], y[block.index[-1]]
+        transform = ax.get_yaxis_transform()
+        ax.plot([1.02, 1.02], [top - 0.13, bottom + 0.13], transform=transform,
+                color=ONTOLOGIES[name], linewidth=3, clip_on=False)
+        ax.text(1.055, (top + bottom) / 2, name.replace(" ", "\n"),
+                transform=transform, va="center", fontsize=11, fontweight="bold")
+    save_ora(fig, comp_dir, "go")
 
 
 def main() -> None:
-    if not ENRICH_ROOT.exists():
-        raise FileNotFoundError(f"Enrichment result directory not found: {ENRICH_ROOT}")
-
     for comp_dir in sorted(ENRICH_ROOT.iterdir()):
         if comp_dir.is_dir() and "_vs_" in comp_dir.name:
             plot_go_reference(comp_dir)

@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+from review_gate import require_step
+require_step("07")
+
 from pathlib import Path
 import re
 
@@ -93,7 +96,10 @@ def run_ora(
     universe = all_genes & set().union(*term_to_genes.values())
     selected = selected_genes & universe
     if not universe or not selected:
-        return pd.DataFrame()
+        return pd.DataFrame(columns=[
+            "term_id", "term_name", "background_gene_count", "selected_gene_count",
+            "background_ratio", "selected_ratio", "pvalue", "hit_genes", "padj",
+        ])
 
     rows = []
     n_universe = len(universe)
@@ -119,10 +125,12 @@ def run_ora(
             }
         )
 
+    if not rows:
+        return pd.DataFrame(columns=[
+            "term_id", "term_name", "background_gene_count", "selected_gene_count",
+            "background_ratio", "selected_ratio", "pvalue", "hit_genes", "padj",
+        ])
     result = pd.DataFrame(rows)
-    if result.empty:
-        result["padj"] = pd.Series(dtype=float)
-        return result
     result["padj"] = bh_adjust(result["pvalue"])
     return result.sort_values(["pvalue", "selected_gene_count", "term_id"], ascending=[True, False, True])
 

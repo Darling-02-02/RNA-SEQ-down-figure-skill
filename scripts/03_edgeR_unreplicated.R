@@ -6,6 +6,12 @@
 # group_1 and group_2 (control_group / experiment_group are also accepted).
 # Output name is group_1_vs_group_2 and positive log2FC means group_1 > group_2.
 
+if (Sys.getenv('RNA_REVIEW_STEP') != '03' || !nzchar(Sys.getenv('RNA_REVIEW_RUN')) ||
+    !file.exists('.review-run') ||
+    !identical(readLines('.review-run', warn = FALSE), Sys.getenv('RNA_REVIEW_RUN'))) {
+  stop('Run edgeR through workflow.py from a review project.', call. = FALSE)
+}
+
 suppressPackageStartupMessages(library(edgeR))
 args <- commandArgs(trailingOnly = TRUE)
 if (length(args) < 4) {
@@ -95,10 +101,6 @@ for (i in seq_len(nrow(comparisons))) {
   sig_tab <- out_tab[significant, , drop = FALSE]
   write.csv(out_tab, file.path(out, "all_genes.csv"), row.names = FALSE)
   write.csv(sig_tab, file.path(out, "sig.csv"), row.names = FALSE)
-  if (requireNamespace("openxlsx", quietly = TRUE)) {
-    openxlsx::write.xlsx(out_tab, file.path(out, "all_genes.xlsx"), overwrite = TRUE)
-    openxlsx::write.xlsx(sig_tab, file.path(out, "sig.xlsx"), overwrite = TRUE)
-  }
   manifest_rows[[i]] <- data.frame(
     comparison = name, group_1 = group_a, group_2 = group_b,
     sample_1 = samples[[1]], sample_2 = samples[[2]],

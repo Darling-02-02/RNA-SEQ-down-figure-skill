@@ -1,227 +1,114 @@
-from __future__ import annotations
+from review_gate import require_step
+require_step('16kegg')
 
 from pathlib import Path
 import re
 import textwrap
 
+import matplotlib
+matplotlib.use("Agg")
 import matplotlib.colors as mcolors
 import matplotlib.pyplot as plt
 import matplotlib.ticker as mticker
 import numpy as np
 import pandas as pd
 
-from plot_style import PLOT_DPI, apply_plot_style
+from plot_style import apply_plot_style, note_empty_ora, save_ora, term_rows
 
 
-# Run from the analysis project root; the skill scripts may live elsewhere.
-PROJECT_ROOT = Path.cwd().resolve()
-ENRICH_ROOT = next(
-    (path for path in PROJECT_ROOT.iterdir()
-     if path.is_dir() and path.name.startswith("03go_kegg")),
-    PROJECT_ROOT / "03go_kegg",
-)
+ENRICH_ROOT = Path.cwd() / "03go_kegg"
 TOP_N = 20
-FIG_WIDTH = 7.6
-CBAR_WIDTH_IN = 0.32
-CBAR_HEIGHT_IN = 2.2
-CBAR_RIGHT_IN = 0.55
-CBAR_TOP_IN = 1.55
-PVAL_NORM_MIN = 1e-9
-PVAL_NORM_MAX = 1e-1
-PVAL_TICKS = [1e-9, 1e-6, 1e-4, 1e-2]
 
 
-def wrap_label(text: str, width: int = 34) -> str:
-    label = str(text).strip()
-    label = re.sub(r"\b(?:ko|map)\d{5}\s*[:：-]?\s*", "", label, flags=re.IGNORECASE)
-    label = re.sub(r"\bK\d{5}\s*[:：-]?\s*", "", label)
-    label = re.sub(r"\s+", " ", label).strip(" ;|,()")
-    return textwrap.fill(label, width=width)
+def wrap_label(name: str, term_id: str) -> str:
+    label = re.sub(r"\b(?:ko|map|K)\d{5}\s*[:：-]?\s*", "", str(name), flags=re.IGNORECASE)
+    return textwrap.fill(label.strip(" ;|,") or str(term_id), width=40)
 
 
-def size_scale(counts: pd.Series, min_size: float = 70, max_size: float = 260) -> np.ndarray:
-    counts = counts.astype(float)
-    if counts.empty:
-        return np.array([])
-    c_min = float(counts.min())
-    c_max = float(counts.max())
-    if c_min == c_max:
-        return np.full(len(counts), (min_size + max_size) / 2.0)
-    return min_size + (counts - c_min) * (max_size - min_size) / (c_max - c_min)
+def size_scale(counts: pd.Series) -> np.ndarray:
+    """Compute marker areas once; the legend uses a subset of these exact areas."""
+    lo, hi = counts.min(), counts.max()
+    if lo == hi:
+        return np.full(len(counts), 160.0)
+    return 55.0 + 225.0 * (counts.to_numpy(dtype=float) - lo) / (hi - lo)
 
 
-def pick_legend_counts(counts: pd.Series) -> list[int]:
-    uniq = sorted({int(x) for x in counts.tolist()})
-    if len(uniq) <= 3:
-        return uniq
-    quantiles = counts.quantile([0.25, 0.5, 0.75]).round().astype(int).tolist()
-    picked = []
-    for value in quantiles:
-        if value > 0 and value not in picked:
-            picked.append(value)
-    return picked[:3] or [int(counts.min()), int(counts.max())]
-
-
-def save_figure_with_fallback(fig: plt.Figure, path: Path, **kwargs) -> Path:
-    try:
-        fig.savefig(path, **kwargs)
-        return path
-    except PermissionError:
-        fallback = path.with_name(f"{path.stem}.updated{path.suffix}")
-        fig.savefig(fallback, **kwargs)
-        return fallback
+def add_size_legend(ax: plt.Axes, out: pd.DataFrame) -> None:
+    keys = out.drop_duplicates("selected_gene_count").sort_values("selected_gene_count")
+    if len(keys) > 3:
+        keys = keys.iloc[[0, len(keys) // 2, -1]]
+    handles = [ax.scatter([], [], s=area, facecolors="none", edgecolors="#454545", linewidths=0.7)
+               for area in keys["area"]]
+    ax.legend(handles, [str(int(n)) for n in keys["selected_gene_count"]],
+              title="Gene count", scatterpoints=1, markerscale=1, loc="center left",
+              bbox_to_anchor=(1.08, 0.22), labelspacing=1.2, borderaxespad=0,
+              title_fontsize=11, fontsize=10)
 
 
 def plot_kegg_reference(comp_dir: Path) -> None:
-    kegg_file = comp_dir / "kegg.xlsx"
-    kegg_desc_file = comp_dir / "kegg_desc.xlsx"
-    if kegg_file.exists():
-        df = pd.read_excel(kegg_file)
-        if df.empty:
-            return
-        out = df.copy()
-        out["selected_gene_count"] = out["selected_gene_count"].astype(int)
-        out["selected_ratio"] = out["selected_ratio"].astype(float)
-        out["pvalue"] = out["pvalue"].astype(float)
-        out = out.sort_values(
-            ["selected_ratio", "selected_gene_count", "pvalue", "term_id"],
-            ascending=[False, False, True, True],
-        ).head(TOP_N)
-    elif kegg_desc_file.exists():
-        desc_df = pd.read_excel(kegg_desc_file)
-        if desc_df.empty:
-            return
-        desc_df["gene_id"] = desc_df["gene_id"].astype(str).str.strip()
-        desc_df["pathway_id"] = desc_df["pathway_id"].astype(str).str.strip()
-        desc_df["pathway_description"] = (
-            desc_df["pathway_description"]
-            .astype(str)
-            .str.replace(r"\b(?:ko|map)\d{5}\s*[:：-]?\s*", "", regex=True, case=False)
-            .str.replace(r"\bK\d{5}\s*[:：-]?\s*", "", regex=True)
-            .str.replace(r"\s+", " ", regex=True)
-            .str.strip(" ;|,()")
-        )
-        desc_df["pvalue"] = pd.to_numeric(desc_df["pvalue"], errors="coerce")
-
-        sig_file = comp_dir / "sig.xlsx"
-        if sig_file.exists():
-            sig_df = pd.read_excel(sig_file)
-            total_sig_genes = max(sig_df.iloc[:, 0].astype(str).str.strip().nunique(), 1)
-        else:
-            total_sig_genes = max(desc_df["gene_id"].nunique(), 1)
-
-        # Some legacy exports repeat the same pathway description under multiple
-        # pathway IDs. Collapse those rows by description so the plotted labels
-        # are unique and the gene counts reflect the merged pathway name.
-        out = (
-            desc_df.groupby(["pathway_description"], as_index=False)
-            .agg(
-                selected_gene_count=("gene_id", "nunique"),
-                pvalue=("pvalue", "min"),
-                term_id=("pathway_id", lambda s: ";".join(sorted({str(x).strip() for x in s if str(x).strip()}))),
-            )
-        )
-        out["selected_ratio"] = out["selected_gene_count"] / total_sig_genes
-        out["term_name"] = out["pathway_description"]
-        out = out.sort_values(
-            ["selected_ratio", "selected_gene_count", "pvalue", "term_id"],
-            ascending=[False, False, True, True],
-        ).head(TOP_N)
-    else:
+    df = pd.read_excel(comp_dir / "kegg.xlsx")
+    if df.empty:
+        note_empty_ora(comp_dir, "kegg", "the ORA table has no pathways")
         return
 
+    # Use the upstream BH correction across the full testing family, never a
+    # correction refitted to the displayed subset or a raw-p fallback.
+    for key in ("selected_gene_count", "selected_ratio", "padj"):
+        df[key] = pd.to_numeric(df[key])
+    valid = ((df["selected_gene_count"] > 0) & df["selected_ratio"].between(0, 1)
+             & df["padj"].between(0, 1))
+    out = df.loc[valid].sort_values(
+        ["padj", "selected_gene_count", "term_id"], ascending=[True, False, True]
+    ).head(TOP_N).copy()
     if out.empty:
+        note_empty_ora(comp_dir, "kegg", "no pathways with positive count, valid gene ratio and BH padj")
         return
 
-    out = out.sort_values("selected_ratio", ascending=True).reset_index(drop=True)
-    out["label"] = out["term_name"].map(wrap_label)
-    out["y"] = np.arange(len(out))
-    out["size"] = size_scale(out["selected_gene_count"])
-    clipped_pvalue = out["pvalue"].clip(lower=PVAL_NORM_MIN, upper=PVAL_NORM_MAX)
-    norm = mcolors.LogNorm(vmin=PVAL_NORM_MIN, vmax=PVAL_NORM_MAX)
-
+    labels = [wrap_label(row.term_name, row.term_id) for row in out.itertuples()]
+    y, height = term_rows(labels)
+    out["area"] = size_scale(out["selected_gene_count"])
     apply_plot_style()
-    plt.rcParams["font.family"] = "Arial"
+    fig, ax = plt.subplots(figsize=(9.0, max(5.5, height + 1.6)))
+    fig.subplots_adjust(left=0.36, right=0.79, top=1 - 0.85 / fig.get_figheight(),
+                        bottom=0.75 / fig.get_figheight())
 
-    fig_height = max(6.4, 0.42 * len(out) + 1.7)
-    fig, ax = plt.subplots(figsize=(FIG_WIDTH, fig_height))
-
-    scatter = ax.scatter(
-        out["selected_ratio"],
-        out["y"],
-        s=out["size"],
-        c=clipped_pvalue,
-        cmap="coolwarm_r",
-        norm=norm,
-        edgecolors="#4A4A4A",
-        linewidths=1.0,
-        alpha=0.92,
-    )
-
-    ax.set_yticks(out["y"])
-    ax.set_yticklabels(out["label"], fontsize=10, fontweight="bold")
-    ax.set_xlabel("GeneRatio", fontsize=13, fontweight="bold")
-    ax.set_title("KEGG Enrichment Analysis", fontsize=16, fontweight="bold")
-    ax.grid(True, color="#D9D9D9", linewidth=1.0, alpha=0.45)
-    ax.set_axisbelow(True)
-
-    x_min = max(0.0, float(out["selected_ratio"].min()) - 0.01)
-    x_max = float(out["selected_ratio"].max()) * 1.06
-    ax.set_xlim(x_min, x_max)
+    # A linear scale represents reported zeros exactly. A shared value across
+    # every row gets a single key instead of a fictitious color gradient.
+    lo, hi = out["padj"].min(), out["padj"].max()
+    norm = mcolors.Normalize(vmin=lo, vmax=hi)
+    scatter = ax.scatter(out["selected_ratio"], y, s=out["area"], c=out["padj"],
+                         cmap="viridis", norm=norm, edgecolors="#454545", linewidths=0.7)
+    ax.set_ylim(height, 0)
+    ax.set_yticks(y, labels=labels)
+    ax.tick_params(axis="y", length=0, pad=8)
+    ax.set_xlabel("Selected gene ratio")
+    ax.set_title(f"KEGG pathways\nTop {TOP_N} by lowest BH-adjusted p-value (padj)",
+                 fontsize=12, linespacing=1.5)
+    ax.grid(alpha=0.25)
+    ax.margins(x=0.09)
     ax.xaxis.set_major_locator(mticker.MaxNLocator(4))
-    ax.xaxis.set_major_formatter(mticker.FormatStrFormatter("%.2f"))
 
-    for spine in ax.spines.values():
-        spine.set_linewidth(1.0)
-        spine.set_color("#777777")
-
-    cbar_width = CBAR_WIDTH_IN / FIG_WIDTH
-    cbar_height = min(CBAR_HEIGHT_IN / fig_height, 0.70)
-    cbar_x0 = 1.0 - (CBAR_RIGHT_IN / FIG_WIDTH) - cbar_width
-    cbar_y0 = 1.0 - (CBAR_TOP_IN / fig_height) - cbar_height
-    cax = fig.add_axes([cbar_x0, cbar_y0, cbar_width, cbar_height])
-    cbar = fig.colorbar(scatter, cax=cax)
-    cbar.set_label("pvalue", fontsize=11, fontweight="bold")
-    cbar.ax.invert_yaxis()
-    cbar.set_ticks(PVAL_TICKS)
-    cbar.formatter = mticker.FormatStrFormatter("%.0e")
-    cbar.update_ticks()
-    cbar.ax.tick_params(which="both", length=0, width=0.0, pad=4)
-    cbar.ax.yaxis.set_ticks_position("none")
-
-    legend_counts = pick_legend_counts(out["selected_gene_count"])
-    legend_sizes = size_scale(pd.Series(legend_counts))
-    handles = [
-        ax.scatter([], [], s=size, facecolors="none", edgecolors="#666666", linewidths=1.0)
-        for size in legend_sizes
-    ]
-    labels = [str(v) for v in legend_counts]
-    ax.legend(
-        handles,
-        labels,
-        title="Gene count",
-        frameon=False,
-        scatterpoints=1,
-        loc="center left",
-        bbox_to_anchor=(1.20, 0.12),
-        labelspacing=1.2,
-        borderaxespad=0.0,
-        handletextpad=1.0,
-        title_fontsize=11,
-        fontsize=10,
-    )
-
-    fig.subplots_adjust(left=0.37, right=0.82, bottom=0.09, top=0.93)
-    prefix = comp_dir.name
-    save_figure_with_fallback(fig, comp_dir / f"{prefix}_ref_kegg.png", dpi=PLOT_DPI, bbox_inches="tight")
-    save_figure_with_fallback(fig, comp_dir / f"{prefix}_ref_kegg.pdf", bbox_inches="tight")
-    plt.close(fig)
+    if lo == hi:
+        ax.text(1.09, 0.73, f"BH padj\n{lo:.4g}", transform=ax.transAxes,
+                va="center", fontsize=11, linespacing=1.5)
+    else:
+        cax = ax.inset_axes([1.10, 0.55, 0.045, 0.34])
+        ticks = np.unique(np.linspace(lo, hi, 4))
+        # Format the actual values, not a shared offset/exponent beside the title.
+        for precision in range(3, 18):
+            tick_labels = [f"{v:.{precision}g}" for v in ticks]
+            if len(set(tick_labels)) == len(ticks):
+                break
+        cbar = fig.colorbar(scatter, cax=cax, ticks=ticks)
+        cbar.set_ticklabels(tick_labels)
+        cbar.ax.set_title("BH padj", loc="left", fontsize=11, pad=10)
+        cbar.ax.invert_yaxis()
+        cbar.ax.tick_params(length=3, pad=5)
+    add_size_legend(ax, out)
+    save_ora(fig, comp_dir, "kegg")
 
 
 def main() -> None:
-    if not ENRICH_ROOT.exists():
-        raise FileNotFoundError(f"Enrichment result directory not found: {ENRICH_ROOT}")
-
     for comp_dir in sorted(ENRICH_ROOT.iterdir()):
         if comp_dir.is_dir() and "_vs_" in comp_dir.name:
             plot_kegg_reference(comp_dir)

@@ -1,27 +1,44 @@
 # Transcriptome downstream analysis skill
 
-This skill provides a human-reviewed workflow for unreplicated bulk RNA-seq downstream analysis. It includes fixed-BCV edgeR differential analysis, annotation-gated eggNOG GO/KEGG ORA, R/clusterProfiler GSEA, and reproducible PNG/PDF figures. The optional DESeq2 branch is not implemented; it only writes an explicit not-run record.
+A staged, human-reviewed workflow for unreplicated bulk RNA-seq: fixed-BCV edgeR, annotation-gated eggNOG GO/KEGG ORA, R/clusterProfiler GSEA and reproducible figures.
 
-Every major stage requires a human review gate. Annotation must be approved before ORA, GSEA, pathway plots, or biological interpretation. Live database lookups may use approved E-utilities or connected MCP tools when available, with provenance recorded.
+**One invocation runs one step and stops at `pending`.** Continue only after a human runs the interactive `approve` command with the displayed challenge. Do not approve from an agent, script, CI job or synthetic fixture. Every reviewed output is hash-bound; changing inputs, code or earlier outputs invalidates the run.
 
-The main instructions are in `SKILL.md`.
+## Quick start
 
-## Required design files
+Run these commands in the analysis project root (where `counts_matrix_for_edgeR.tsv` lives). In a released project, use `python 00script/workflow.py` instead of `python workflow.py`.
 
-`sample_groups.tsv` has columns `sample` and `group`, one library per group for this workflow.
+```powershell
+python workflow.py init --bcv 0.4
+python workflow.py run 01
+# inspect analysis-review/results/review/01.log and the listed outputs
+python workflow.py approve 01 --reviewer "Your Name" --comment "Review rationale"
+python workflow.py run 02
+# ... repeat run -> inspect -> approve for every step in order
+python workflow.py run 15
+python workflow.py approve 15 --reviewer "Your Name" --comment "Delivery checked"
+python workflow.py release
+```
 
-`comparisons.tsv` lists the human-approved pairs with columns `group_1` and `group_2` (`control_group` and `experiment_group` are also accepted). Output names are `group_1_vs_group_2`; positive `log2FoldChange` means `group_1` is higher. The edgeR script never guesses comparison pairs.
+The complete ordered stage table, required input files, review criteria and method notes are in `SKILL.md`. `workflow.py status` shows the current pending step and history. `reject` stops the run; start a fresh project instead of editing reviewed outputs.
 
-## Script order
+Required inputs are `counts_matrix_for_edgeR.tsv`, `sample_groups.tsv`, `comparisons.tsv`, `eggnog/query.emapper.annotations`, `annotation_source.txt`, and an optional `legacy/` folder. `comparisons.tsv` lists approved pairs and direction (`group_1_vs_group_2`; positive log2FC means `group_1` higher); pairs are never guessed. One library per group is enforced for this workflow.
 
-`01` input review, `02` sample grouping review, `03` edgeR, `04` optional DESeq2 not-run record, `05` table export, `06` annotation review, `07` eggNOG ORA, `08` legacy comparison, `09` R GSEA wrapper, `10-13` validation, `14` review summary after all stages are approved, `15` final delivery check, and `16` plotting entry points.
+## Workers and guards
 
-## Direct calls
+Numbered scripts implement the stages but refuse direct invocation without the active workflow sentinel. GSEA is split: step 09 computes and writes `gsea_*.csv` plus `gsea_*.rds`; step 16gsea draws figures from those reviewed RDS objects without re-running enrichment. `human_review.yaml` is managed by `workflow.py` and must not be hand-edited.
 
-Run every command with the analysis project root as the current working directory. The Python scripts locate `02*`, `03go_kegg*`, and `04*` under the current directory, not under the installed skill folder. Each numbered script can be called independently after its human review gate. The exact command examples are in `SKILL.md`.
+## Figure and annotation policy
 
-Every stage must be preceded by `00_require_review.py`; no stage is run before its human approval gate is marked `approved`. `14_write_review_summary.py` refuses to write a summary while any stage is pending or rejected.
+- Use the bundled GO/KEGG label lookup files in `scripts/` only for labels; never replace approved annotation with unapproved live data.
+- PNG is 300 dpi; PDF uses Cairo and an available Arial/sans-serif fallback on Linux.
+- GO bars are descriptive counts; KEGG bubbles use unmodified BH `padj` with a consistent size legend. External volcano/MA legends keep plots clear; GSEA legends sit below panels.
+- Empty ORA/GSEA results keep stable headers and explicit `.empty.txt` notes; no fabricated points or top-gene substitution.
 
-## Bundled annotation labels
+## Tests and evidence
 
-`scripts/GO_basic_Description.txt` and `scripts/kegg_pathway_description.tsv` are the default label lookup files used by ORA and GSEA plotting. Replace them only after recording the approved annotation release.
+`tests/synthetic.py` creates a **non-biological synthetic fixture** and checks the workflow in a cloud job. It marks fixture approvals as ``CI synthetic fixture (not human)``; these are not sign-off and must never be mixed into a biological delivery. The workflow rejects approvals in CI and non-interactive sessions. Method references and intended limitations are in `references/literature.md`.
+
+## Method references
+
+Robinson et al. (2010), edgeR, *Bioinformatics*; Subramanian et al. (2005), GSEA, *PNAS*; Wu et al. (2021), clusterProfiler 4.0, *The Innovation*; Wijesooriya et al. (2022), enrichment reporting standards, *PLOS Computational Biology*; Schurch et al. (2016), RNA-seq replicate guidance, *RNA*. DOIs and scope notes are in `references/literature.md`.

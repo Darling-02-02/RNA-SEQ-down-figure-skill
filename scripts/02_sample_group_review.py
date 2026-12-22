@@ -1,4 +1,7 @@
 """Validate the human-approved sample_groups.tsv mapping."""
+from review_gate import require_step
+require_step("02")
+
 from pathlib import Path
 import argparse
 import pandas as pd

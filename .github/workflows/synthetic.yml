@@ -1,0 +1,36 @@
+name: Synthetic figure checks
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, review-gates]
+permissions:
+  contents: read
+jobs:
+  figures:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    container: rocker/r2u:24.04
+    env:
+      MPLBACKEND: Agg
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install binary R and Python dependencies
+        run: |
+          apt-get update -qq
+          apt-get install -y --no-install-recommends python3-venv fonts-dejavu-core r-bioc-edger r-bioc-clusterprofiler r-bioc-enrichplot r-bioc-dose r-cran-cowplot r-cran-ggplot2 r-cran-systemfonts
+          python3 -m venv /tmp/qa
+          /tmp/qa/bin/pip install -q -r requirements.txt
+          Rscript -e 'print(sapply(c("edgeR","clusterProfiler","enrichplot","ggplot2"), function(x) as.character(packageVersion(x))))'
+      - name: Exercise gates and render synthetic fixtures (not a human review)
+        run: |
+          /tmp/qa/bin/python -m unittest discover -s tests -v
+          /tmp/qa/bin/python tests/synthetic.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: synthetic-only-not-approved
+          path: synthetic-preview/
+          if-no-files-found: error
+          retention-days: 14

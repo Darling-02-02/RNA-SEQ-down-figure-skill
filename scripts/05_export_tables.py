@@ -1,4 +1,7 @@
 """Convert edgeR CSV tables to XLSX when openpyxl is available."""
+from review_gate import require_step
+require_step("05")
+
 from pathlib import Path
 import argparse
 import pandas as pd

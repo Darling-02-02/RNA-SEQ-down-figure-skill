@@ -1,4 +1,7 @@
 """Write a lightweight file-count comparison between two branches."""
+from review_gate import require_step
+require_step("08")
+
 from pathlib import Path
 import argparse
 import pandas as pd

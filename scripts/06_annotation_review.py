@@ -1,4 +1,7 @@
 """Summarize eggNOG annotation coverage for human review."""
+from review_gate import require_step
+require_step("06")
+
 from pathlib import Path
 import argparse
 import pandas as pd
