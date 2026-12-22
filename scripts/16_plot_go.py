@@ -11,10 +11,12 @@ import pandas as pd
 from plot_style import PLOT_DPI, apply_plot_style
 
 
-PROJECT_ROOT = Path(__file__).resolve().parents[1]
+# Run from the analysis project root; the skill scripts may live elsewhere.
+PROJECT_ROOT = Path.cwd().resolve()
 ENRICH_ROOT = next(
-    path for path in PROJECT_ROOT.iterdir()
-    if path.is_dir() and path.name.startswith("03go_kegg")
+    (path for path in PROJECT_ROOT.iterdir()
+     if path.is_dir() and path.name.startswith("03go_kegg")),
+    PROJECT_ROOT / "03go_kegg",
 )
 TOP_N_PER_ONTOLOGY = 6
 FIG_WIDTH = 8.2

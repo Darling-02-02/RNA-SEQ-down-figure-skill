@@ -22,7 +22,8 @@ from plot_style import (
 )
 
 
-PROJECT_ROOT = Path(__file__).resolve().parents[1]
+# Run from the analysis project root; the skill scripts may live elsewhere.
+PROJECT_ROOT = Path.cwd().resolve()
 DIFF_ROOT = next(
     path for path in PROJECT_ROOT.iterdir()
     if path.is_dir() and path.name.startswith("02")
@@ -30,7 +31,7 @@ DIFF_ROOT = next(
 OUTPUT_ROOT = next(
     (path for path in PROJECT_ROOT.iterdir()
      if path.is_dir() and path.name.startswith("04")),
-    PROJECT_ROOT / "04火山图",
+    PROJECT_ROOT / "04volcano",
 )
 FDR_THRESHOLD = 0.10
 LOG2FC_THRESHOLD = 1.0

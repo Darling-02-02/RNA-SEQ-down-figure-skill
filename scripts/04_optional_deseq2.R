@@ -1,15 +1,18 @@
 #!/usr/bin/env Rscript
-# 02_optional_deseq2.R
-# This branch is intentionally conservative for one-library-per-group designs.
+# 04_optional_deseq2.R
+# The unreplicated workflow uses edgeR fixed-BCV as its primary analysis.
+# This script never substitutes a DESeq2 result; it records why the branch
+# did not run so the delivery cannot be mistaken for a completed DESeq2 test.
 
 args <- commandArgs(trailingOnly = TRUE)
 if (length(args) < 3) stop("usage: Rscript 04_optional_deseq2.R counts.tsv sample_groups.tsv output_dir")
 map <- read.delim(args[[2]], stringsAsFactors = FALSE, check.names = FALSE)
 if (!all(c("sample", "group") %in% names(map))) stop("mapping file needs sample and group columns")
-if (any(table(map$group) < 2)) {
-  dir.create(args[[3]], recursive = TRUE, showWarnings = FALSE)
-  writeLines("DESeq2 was not run: at least one group has fewer than two biological replicates. Use edgeR fixed-BCV as the primary exploratory analysis.", file.path(args[[3]], "deseq2_not_run.txt"))
-  quit(save = "no", status = 0)
+dir.create(args[[3]], recursive = TRUE, showWarnings = FALSE)
+message_text <- if (any(table(map$group) < 2)) {
+  "DESeq2 was not run: at least one group has fewer than two biological replicates. Use edgeR fixed-BCV as the primary exploratory analysis."
+} else {
+  "DESeq2 was not run: this skill does not implement a DESeq2 sensitivity branch. Run a separately approved DESeq2 analysis and keep it separate from edgeR results."
 }
-suppressPackageStartupMessages(library(DESeq2))
-message("Replicates detected. Run the project-approved DESeq2 design and keep its results separate from edgeR.")
+writeLines(message_text, file.path(args[[3]], "deseq2_not_run.txt"))
+cat(message_text, "\n")

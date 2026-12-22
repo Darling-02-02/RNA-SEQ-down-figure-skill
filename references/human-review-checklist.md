@@ -47,3 +47,23 @@ stages:
 ```
 
 The agent must show the proposed values before changing a stage to `approved`. A completed script run is not a human approval.
+
+## Input tables
+
+`sample_groups.tsv` (one library per group for this workflow):
+
+```text
+sample	group
+PO_0d	PO_0d
+PO_3d	PO_3d
+```
+
+`comparisons.tsv` (the approved pairs, not all pairwise combinations):
+
+```text
+group_1	group_2
+PO_0d	PO_3d
+PO_0d	PO_6d
+```
+
+`03_edgeR_unreplicated.R` also accepts `control_group` and `experiment_group` as the two column names. It writes `group_1_vs_group_2`; positive `log2FoldChange` means `group_1` is higher.

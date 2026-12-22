@@ -321,6 +321,12 @@ run_one <- function(comp_dir, term2gene, term2name, label) {
   down <- head(cut_down[order(cut_down$NES), ], 10)
 
   lab <- tolower(label)
+  # Remove figures from an earlier run so a direction with no significant set
+  # cannot leave a stale GSEA_up_* / GSEA_down_* figure behind.
+  old_stems <- c(paste0('GSEA_up_all_', lab), paste0('GSEA_down_all_', lab),
+                 paste0('GSEA_up_1_', lab), paste0('gsearank_', lab, '_top3'),
+                 paste0('ridgeplot_', lab))
+  unlink(file.path(comp_dir, as.vector(outer(old_stems, c('.png', '.pdf'), paste0))))
   if (nrow(up)) {
     plot_gsea_curves(
       gsea, up$ID, up$Description,

@@ -8,15 +8,17 @@ import pandas as pd
 from scipy.stats import hypergeom
 
 
-PROJECT_ROOT = Path(__file__).resolve().parents[1]
+# Run from the analysis project root; the skill scripts may live elsewhere.
+PROJECT_ROOT = Path.cwd().resolve()
 ANNOTATION_FILE = PROJECT_ROOT / "eggnog" / "query.emapper.annotations"
 DIFF_ROOT = next(
     path for path in PROJECT_ROOT.iterdir()
     if path.is_dir() and path.name.startswith("02")
 )
 OUTPUT_ROOT = next(
-    path for path in PROJECT_ROOT.iterdir()
-    if path.is_dir() and path.name.startswith("03go_kegg")
+    (path for path in PROJECT_ROOT.iterdir()
+     if path.is_dir() and path.name.startswith("03go_kegg")),
+    PROJECT_ROOT / "03go_kegg",
 )
 GO_DESC_FILE = Path(__file__).resolve().parent / "GO_basic_Description.txt"
 KEGG_DESC_FILE = Path(__file__).resolve().parent / "kegg_pathway_description.tsv"

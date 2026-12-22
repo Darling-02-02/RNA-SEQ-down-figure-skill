@@ -13,11 +13,11 @@ The primary differential analysis is edgeR with a declared fixed BCV. Results ar
 
 ## Script order
 
-Run `scripts/00_require_review.py human_review.yaml <stage>` before every numbered stage. A stage script must not be called when the gate is pending or rejected. Run the numbered stages in order. `01` reviews the count matrix, `02` reviews sample groups, `03` runs edgeR, `04` is the optional DESeq2 branch, `05` exports tables, `06` reviews annotation, `07` runs eggNOG ORA, `08` compares branches, `09` runs the R GSEA wrapper, `10-15` validate and finalize outputs, and `16` is the unified plotting entry point.
+Run `scripts/00_require_review.py human_review.yaml <stage>` before every numbered stage. A stage script must not be called when the gate is pending or rejected. Run the numbered stages in order. `01` reviews the count matrix, `02` reviews sample groups, `03` runs edgeR, `04` records why the unimplemented DESeq2 branch was not run, `05` exports tables, `06` reviews annotation, `07` runs eggNOG ORA, `08` compares branches, `09` runs the R GSEA wrapper, `10-15` validate and finalize outputs, and `16` is the unified plotting entry point.
 
 ## Direct script calls
 
-After the corresponding human review gate is approved, the scripts can be called directly:
+Run all commands from the analysis project root (the directory containing the count matrix and stage outputs). Below, `scripts/...` means the `scripts/` directory inside this skill; substitute its full path if the skill is installed elsewhere. Stage scripts read and write relative to the current project root. After the corresponding human review gate is approved, the scripts can be called directly:
 
 ```powershell
 python scripts/00_require_review.py human_review.yaml input
@@ -25,17 +25,27 @@ python scripts/01_input_review.py counts_matrix_for_edgeR.tsv review
 python scripts/00_require_review.py human_review.yaml grouping
 python scripts/02_sample_group_review.py sample_groups.tsv review
 python scripts/00_require_review.py human_review.yaml differential_method
-Rscript scripts/03_edgeR_unreplicated.R counts_matrix_for_edgeR.tsv sample_groups.tsv 02_DEG 0.4
+Rscript scripts/03_edgeR_unreplicated.R counts_matrix_for_edgeR.tsv sample_groups.tsv comparisons.tsv 02_DEG 0.4
 Rscript scripts/04_optional_deseq2.R counts_matrix_for_edgeR.tsv sample_groups.tsv deseq2_sensitivity
+python scripts/00_require_review.py human_review.yaml deg_results
 python scripts/05_export_tables.py 02_DEG
 python scripts/06_annotation_review.py eggnog/query.emapper.annotations review/annotation_review.csv
+python scripts/00_require_review.py human_review.yaml annotation_ora
 python scripts/07_ora_eggnog.py
 python scripts/10_validate_deg.py 02_DEG
 python scripts/11_validate_ora.py 03go_kegg
 python scripts/12_validate_gsea.py 07gsea
 python scripts/13_validate_figures.py 07gsea
+python scripts/00_require_review.py human_review.yaml gsea
 Rscript scripts/09_gsea_clusterProfiler.R <ascii_stage_root> <annotation_file>
-Rscript scripts/16_plot_figures.R <ascii_stage_root> <annotation_file>
+# 09 source()s 16_plot_figures.R; do not run both for the same output.
+python scripts/00_require_review.py human_review.yaml plots
+python scripts/16_plot_go.py
+python scripts/16_plot_kegg.py
+python scripts/16_plot_volcano_ma.py
+python scripts/00_require_review.py human_review.yaml final_delivery
+python scripts/14_write_review_summary.py human_review.yaml "<reviewer>" review_summary.txt
+python scripts/15_finalize_delivery.py .
 ```
 
 The R GSEA scripts expect an ASCII staging root containing `diff/`, the description files, and `eggnog/query.emapper.annotations`, as documented in the project README. The skill agent chooses the exact paths after the input and annotation review gates.
@@ -77,7 +87,7 @@ Show a table with sample name, selected group, and replicate count. The human mu
 - comparison direction and output names such as `groupA_vs_groupB`
 - whether any sample is excluded
 
-The comparison name must come from the approved mapping, never from a loop index.
+Write the approved pairs to `comparisons.tsv` with columns `group_1` and `group_2` (or `control_group` and `experiment_group`). The name is `group_1_vs_group_2` and a positive `log2FoldChange` means `group_1` is higher. `03_edgeR_unreplicated.R` runs only the listed pairs; never generate all pairwise combinations automatically. The comparison name must come from the approved table, never from a loop index.
 
 ## Gate 2: differential method and thresholds
 
@@ -102,10 +112,10 @@ The earlier project discussion used DESeq2. Interpret DGC as DESeq2 only after t
 Human choices:
 
 - edgeR only
-- edgeR plus DESeq2 sensitivity analysis
+- edgeR plus a separately approved DESeq2 sensitivity analysis
 - a different named R package, with its exact package name supplied
 
-With one library per group, ordinary `DESeq()` dispersion estimation is not a valid independent primary result. `scripts/04_optional_deseq2.R` writes an explicit not-run note when replication is absent. If the user meant DGCA, classify it as differential correlation analysis and do not use it as a DEG method.
+This skill does not implement a DESeq2 sensitivity analysis. `scripts/04_optional_deseq2.R` always writes an explicit `deseq2_not_run.txt`; with one library per group it records the missing replicates, and otherwise it records that a separately approved DESeq2 analysis is required. With one library per group, ordinary `DESeq()` dispersion estimation is not a valid independent primary result. If the user meant DGCA, classify it as differential correlation analysis and do not use it as a DEG method.
 
 ## Gate 4: DEG result review
 
@@ -136,7 +146,7 @@ Human choices:
 - minimum background term size
 - multiple-testing method
 
-Default ORA uses a hypergeometric survival test, BH correction, selected genes from `sig.csv`, and domain-specific background genes from `all_genes.csv` that have a mapping. Write `go.csv/.xlsx` and `kegg.csv/.xlsx`. Preserve older tables under explicit `*_previous` names.
+Default ORA uses a hypergeometric survival test, BH correction, selected genes from `sig.csv`, and domain-specific background genes from `all_genes.csv` that have a mapping. Write `go.csv/.xlsx` and `kegg.csv/.xlsx`. Preserve older tables under explicit `*_previous` names. The label lookup files are bundled as `scripts/GO_basic_Description.txt` and `scripts/kegg_pathway_description.tsv`; supply different approved files if the annotation release requires them.
 
 Show the selected/background counts and the first rows of each table. The human must approve the ORA tables before plotting them.
 
@@ -185,15 +195,15 @@ Verify the approved output root contains:
 
 ```text
 00script/
-01_expression/
-02_DEG/<groupA_vs_groupB>/all_genes.csv sig.csv
-03go_kegg/<groupA_vs_groupB>/go.csv kegg.csv
+counts_matrix_for_edgeR.tsv              (or 01_expression/*.tsv)
+02_DEG/<groupA_vs_groupB>/all_genes.csv sig.csv (plus xlsx)
+02_DEG/comparison_manifest.csv
+02_DEG/parameters.txt
+03go_kegg/<groupA_vs_groupB>/go.csv kegg.csv (plus xlsx and *_ref_go.png/*_ref_kegg.png)
 04volcano/<groupA_vs_groupB>/volcano.png ma.png
 07gsea/<groupA_vs_groupB>/gsea_go.csv gsea_kegg.csv figures
 eggnog/query.emapper.annotations
 human_review.yaml
-comparison_manifest.csv
-parameters.txt
 README.md
 ```
 
